@@ -41,6 +41,7 @@
   function showApp() { $('gate').hidden = true; $('app').hidden = false; }
 
   function allocCfg() { var a = D.settings && D.settings.alloc; return (a && a.switchDate && a.before && a.after) ? a : ALLOC_DEFAULT; }
+  function payoutMap() { return (D.settings && D.settings.payoutActual) || {}; }
   function supplierMap() { return (D.settings && D.settings.supplierActual) || {}; }
   function stockUnits() { return D.settings && D.settings.stockUnits != null ? num(D.settings.stockUnits) : 400; }
   function daySpend(iso) {
@@ -443,12 +444,12 @@
   var PS_DEFAULT = [{ name: 'Tax', pct: 30 }, { name: 'Savings', pct: 20 }, { name: 'Spending', pct: 50 }];
   function personalSplit() { var l = D.settings && D.settings.personalSplit; return l && l.length ? l : PS_DEFAULT; }
   function allocData(g, cfgDate, cfg) {
-    var sx = !cfg && S.aStripe ? stripeFor(g.pay) : null;
-    var fees = sx ? g.revenue - sx.amount : g.revenue * K.fee, lands = g.revenue - fees, est = g.est != null ? g.est : cogsEst(g.days[0], g.bottles, g.minis);
+    var sx = !cfg && S.aStripe ? stripeFor(g.pay) : null, man = !cfg && payoutMap()[g.pay] != null ? num(payoutMap()[g.pay]) : null;
+    var fees = man != null ? g.revenue - man : sx ? g.revenue - sx.amount : g.revenue * K.fee, lands = g.revenue - fees, est = g.est != null ? g.est : cogsEst(g.days[0], g.bottles, g.minis);
     var act = supplierMap()[g.pay], isAct = act != null, sup = isAct ? num(act) : est;
     var gst = g.days.some(function (d) { return d >= K.gstFrom; }) ? lands / 11 : 0, net = g.revenue - sup - fees - g.ads - gst;
     var a = cfg ? (g.days[0] >= cfgDate ? { car: num(cfg.after.car) / 100, stock: num(cfg.after.stock) / 100 } : { car: num(cfg.before.car) / 100, stock: num(cfg.before.stock) / 100 }) : allocFor(g.days[0]);
-    return { stripe: !!sx, fees: fees, lands: lands, est: est, sup: sup, isAct: isAct, gst: gst, net: net, a: a, car: net * a.car, st: net * a.stock, op: net - net * a.car - net * a.stock };
+    return { manual: man != null, stripe: !!sx && man == null, fees: fees, lands: lands, est: est, sup: sup, isAct: isAct, gst: gst, net: net, a: a, car: net * a.car, st: net * a.stock, op: net - net * a.car - net * a.stock };
   }
   function splitText(s) { return 'Personal ' + s.car + ' / Stock ' + s.stock + ' / Operating ' + (100 - s.car - s.stock); }
   function allocRange() { return { from: S.aFrom || S.from, to: S.aTo || S.to, custom: !!(S.aFrom && S.aTo) }; }
@@ -495,7 +496,7 @@
     if (custom) { T.net += T.sup - S.aSup; T.sup = S.aSup; }
     var supRow = '<div class="ln out"><div class="lt"><b>Supplier (COGS)</b><em>' + (custom ? 'your amount · auto was ' + money(auto, 2) : 'estimate or actual invoice · type to change') + '</em></div><div class="lv"><input type="number" step="0.01" id="a-sup" value="' + (custom ? S.aSup : '') + '" placeholder="' + auto.toFixed(2) + '" aria-label="Custom supplier amount"></div></div>' + (custom ? '<div style="padding:4px 0 8px"><button type="button" class="chipbtn" id="a-sup-reset">Back to automatic</button></div>' : '');
     h += '<section class="card rise" style="--i:1;margin-bottom:14px"><div style="display:grid;grid-template-columns:1fr 1fr;gap:14px"><div><div class="meta">Revenue</div><div style="font-size:26px;font-weight:650;letter-spacing:-.02em">' + money(T.rev, 2) + '</div></div><div><div class="meta">Profit</div><div style="font-size:26px;font-weight:650;letter-spacing:-.02em;color:' + (T.net < 0 ? 'var(--bad,#f0616d)' : 'var(--good,#4ade80)') + '">' + money(T.net, 2) + '</div></div></div>' +
-      '<div style="margin-top:12px">' + ln('Orders', md(ar.from) + (ar.from === ar.to ? '' : ' – ' + md(ar.to)), String(T.ord), '') + ln('Processing fees', '', '−' + money(T.fees, 2), 'out') + supRow + ln('GST', 'to the GST account', '−' + money(T.gst, 2), 'out') + ln('Ad spend', '', '−' + money(T.ads, 2), 'out') +
+      '<div style="margin-top:12px">' + ln('Orders', md(ar.from) + (ar.from === ar.to ? '' : ' – ' + md(ar.to)), String(T.ord), '') + ln('Fees, disputes & refunds', '', (T.fees < 0 ? '+' : '−') + money(Math.abs(T.fees), 2), 'out') + supRow + ln('GST', 'to the GST account', '−' + money(T.gst, 2), 'out') + ln('Ad spend', '', '−' + money(T.ads, 2), 'out') +
       ln('Profit', 'revenue − everything above', money(T.net, 2), 'net') + '</div></section>';
     var carP = netAuto ? T.car / netAuto : allocFor(ar.to).car, stP = netAuto ? T.st / netAuto : allocFor(ar.to).stock;
     var sCar = T.net * carP, sSt = T.net * stP, sOp = T.net - sCar - sSt, pl = personalSplit(), plTot = pl.reduce(function (a, b) { return a + num(b.pct); }, 0);
@@ -522,7 +523,9 @@
       var x = allocData(g), a2 = x.a, cur = g.days[0] >= a.switchDate;
       var from = g.days.length === 1 ? dw(g.days[0]) + ' ' + md(g.days[0]) : g.days.map(dw).join(', ') + ' ' + md(g.days[0]) + '–' + md(g.days[g.days.length - 1]);
       h += '<div class="pay rise' + (i === 0 ? ' next' : '') + '" data-pay="' + g.pay + '" style="--i:' + Math.min(i + 2, 9) + '"><div class="payhead"><span class="d">' + dw(g.pay) + ' ' + md(g.pay) + '</span><span class="f">from ' + from + ' · ' + g.orders + ' orders</span><span class="amt">' + money(x.lands, 2) + ' lands</span></div>' +
-        ln('Revenue', 'before fees', money(g.revenue, 2), '') + ln('Processing fees', x.stripe ? 'exact, from Stripe' : (K.fee * 100).toFixed(1) + '% estimate', '−' + money(x.fees, 2), 'out') +
+        ln('Revenue', 'before fees', money(g.revenue, 2), '') + ln('Fees, disputes & refunds', x.manual ? 'revenue − what you actually received' : x.stripe ? 'exact, from Stripe' : (K.fee * 100).toFixed(1) + '% estimate', (x.fees < 0 ? '+' : '−') + money(Math.abs(x.fees), 2), 'out') +
+        '<div class="ln"><div class="lt"><b>Payout actually received</b><em>' + (x.manual ? 'your amount<span class="tick">actual</span>' : 'type what hit your bank to correct disputes & refunds') + '</em></div>' +
+        '<div class="lv"><input type="number" step="0.01" data-pact="' + g.pay + '" value="' + (x.manual ? num(payoutMap()[g.pay]).toFixed(2) : '') + '" placeholder="' + (g.revenue - g.revenue * K.fee).toFixed(2) + '" aria-label="Payout actually received"></div></div>' +
         '<div class="ln out"><div class="lt"><b>Pay the supplier</b><em>' + (x.isAct ? 'her invoice' : g.bottles + ' bottles' + (g.minis ? ' + ' + g.minis + ' miniatures' : '') + ' · estimate') + (x.isAct ? '<span class="tick">actual</span>' : '') + '</em></div>' +
         '<div class="lv"><input type="number" step="0.01" data-sup="' + g.pay + '" value="' + (x.isAct ? x.sup.toFixed(2) : '') + '" placeholder="' + x.est.toFixed(2) + '" aria-label="Actual supplier invoice"></div></div>' +
         ln('Move to the GST account', 'revenue less fees ÷ 11', '−' + money(x.gst, 2), 'out') + ln('Ad spend', g.adsKnown ? 'already paid to Meta' : 'not known for these days', g.adsKnown ? '−' + money(g.ads, 2) : '—', 'out') +
@@ -817,6 +820,14 @@
         if (inp.value === '') delete map[key]; else map[key] = Number(inp.value);
         D.settings.supplierActual = map; tap(); render(false);
         api('/api/settings', { method: 'PUT', body: JSON.stringify({ supplierActual: map }) }).then(function (v) { if (v) D.settings = v; }).catch(function () {});
+      });
+    });
+    Array.prototype.forEach.call(V.querySelectorAll('input[data-pact]'), function (inp) {
+      inp.addEventListener('change', function () {
+        var map = Object.assign({}, payoutMap()), key = inp.dataset.pact;
+        if (inp.value === '' || isNaN(Number(inp.value))) delete map[key]; else map[key] = Number(inp.value);
+        D.settings.payoutActual = map; tap(); render(false);
+        api('/api/settings', { method: 'PUT', body: JSON.stringify({ payoutActual: map }) }).then(function (v) { if (v) D.settings = v; }).catch(function () {});
       });
     });
     var l2 = $('larpsw2'); if (l2) l2.addEventListener('click', function () { tap(); setLarp(!S.larp); });

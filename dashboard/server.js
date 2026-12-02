@@ -428,7 +428,7 @@ app.put('/api/settings', requireAuth, async (req, res) => {
   // share on top of it from that day on, so the fund grows by itself.
   if (/^\d{4}-\d{2}-\d{2}$/.test(body.carBalanceAsOf || '')) clean.carBalanceAsOf = body.carBalanceAsOf;
   // Per-day actual supplier invoices and manual adjustments, keyed by trading date.
-  for (const k of ['supplierActual', 'adjust']) {
+  for (const k of ['supplierActual', 'adjust', 'payoutActual']) {
     if (body[k] && typeof body[k] === 'object' && !Array.isArray(body[k])) {
       const map = {};
       for (const [d, v] of Object.entries(body[k]).slice(0, 400)) {
