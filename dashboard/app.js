@@ -524,8 +524,8 @@
       var from = g.days.length === 1 ? dw(g.days[0]) + ' ' + md(g.days[0]) : g.days.map(dw).join(', ') + ' ' + md(g.days[0]) + '–' + md(g.days[g.days.length - 1]);
       h += '<div class="pay rise' + (i === 0 ? ' next' : '') + '" data-pay="' + g.pay + '" style="--i:' + Math.min(i + 2, 9) + '"><div class="payhead"><span class="d">' + dw(g.pay) + ' ' + md(g.pay) + '</span><span class="f">from ' + from + ' · ' + g.orders + ' orders</span><span class="amt">' + money(x.lands, 2) + ' lands</span></div>' +
         ln('Revenue', 'before fees', money(g.revenue, 2), '') + ln('Fees, disputes & refunds', x.manual ? 'revenue − what you actually received' : x.stripe ? 'exact, from Stripe' : (K.fee * 100).toFixed(1) + '% estimate', (x.fees < 0 ? '+' : '−') + money(Math.abs(x.fees), 2), 'out') +
-        '<div class="ln"><div class="lt"><b>Payout actually received</b><em>' + (x.manual ? 'your amount<span class="tick">actual</span>' : 'type what hit your bank to correct disputes & refunds') + '</em></div>' +
-        '<div class="lv"><input type="number" step="0.01" data-pact="' + g.pay + '" value="' + (x.manual ? num(payoutMap()[g.pay]).toFixed(2) : '') + '" placeholder="' + (g.revenue - g.revenue * K.fee).toFixed(2) + '" aria-label="Payout actually received"></div></div>' +
+        '<div class="ln"><div class="lt"><b>Payout received</b><em>' + (x.manual ? 'your amount<span class="tick">edited</span>' : x.stripe ? 'from Stripe' : 'estimate · tap the pen to correct') + '</em></div>' +
+        '<div class="lv">' + money(x.lands, 2) + ' <button type="button" class="pen" data-pedit="' + g.pay + '" data-rev="' + g.revenue + '" aria-label="Edit payout received"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button></div></div>' +
         '<div class="ln out"><div class="lt"><b>Pay the supplier</b><em>' + (x.isAct ? 'her invoice' : g.bottles + ' bottles' + (g.minis ? ' + ' + g.minis + ' miniatures' : '') + ' · estimate') + (x.isAct ? '<span class="tick">actual</span>' : '') + '</em></div>' +
         '<div class="lv"><input type="number" step="0.01" data-sup="' + g.pay + '" value="' + (x.isAct ? x.sup.toFixed(2) : '') + '" placeholder="' + x.est.toFixed(2) + '" aria-label="Actual supplier invoice"></div></div>' +
         ln('Move to the GST account', 'revenue less fees ÷ 11', '−' + money(x.gst, 2), 'out') + ln('Ad spend', g.adsKnown ? 'already paid to Meta' : 'not known for these days', g.adsKnown ? '−' + money(g.ads, 2) : '—', 'out') +
@@ -762,6 +762,29 @@
   document.addEventListener('mousedown', function (e) { var el = e.target && e.target.closest ? e.target.closest('input.dateinp,select') : null; if (el) e.preventDefault(); }, true);
   document.addEventListener('focusin', function (e) { if (e.target && e.target.classList && e.target.classList.contains('dateinp')) e.target.blur(); });
 
+  function editPayout(pay, rev) {
+    var est = rev - rev * K.fee, cur = payoutMap()[pay], sx = stripeFor(pay), has = cur != null;
+    openSheet('Edit payout · ' + dw(pay) + ' ' + md(pay), function (body, close) {
+      body.innerHTML = '<div class="pe"><div class="peline"><span>Sales (revenue)</span><b>' + money(rev, 2) + '</b></div><div class="peline"><span>Estimated payout</span><b>' + money(est, 2) + '</b></div>' +
+        (sx ? '<div class="peline"><span>Stripe says it paid</span><b>' + money(sx.amount, 2) + '</b></div>' : '') +
+        '<label class="pelab">Payout you actually received<input type="number" inputmode="decimal" step="0.01" id="pe-in" value="' + (has ? num(cur).toFixed(2) : '') + '" placeholder="' + est.toFixed(2) + '"></label>' +
+        '<div class="pediff" id="pe-diff"></div>' +
+        (sx ? '<div class="chips"><button type="button" class="chipbtn" id="pe-stripe">Use Stripe’s amount</button></div>' : '') +
+        '<div class="cfoot"><button type="button" class="chipbtn" id="pe-reset"' + (has ? '' : ' disabled') + '>Use the estimate</button><button type="button" class="btn p" id="pe-save">Save</button></div></div>';
+      var inp = body.querySelector('#pe-in'), diff = body.querySelector('#pe-diff');
+      function upd() { var v = inp.value.trim(), n = parseFloat(v), e = isNaN(n) ? est : n, d = rev - e; diff.innerHTML = (v === '' ? 'Using the estimate. ' : '') + 'Fees, disputes & refunds: <b>' + (d < 0 ? '+' : '−') + money(Math.abs(d), 2) + '</b>'; }
+      inp.addEventListener('input', upd); upd();
+      function save(val) {
+        var map = Object.assign({}, payoutMap()); if (val == null) delete map[pay]; else map[pay] = val;
+        D.settings = D.settings || {}; D.settings.payoutActual = map; tap(); close(); render(false);
+        api('/api/settings', { method: 'PUT', body: JSON.stringify({ payoutActual: map }) }).then(function (v) { if (v) D.settings = v; }).catch(function () {});
+      }
+      body.querySelector('#pe-save').addEventListener('click', function () { var n = parseFloat(inp.value); save(isNaN(n) ? null : n); });
+      body.querySelector('#pe-reset').addEventListener('click', function () { save(null); });
+      var bs = body.querySelector('#pe-stripe'); if (bs) bs.addEventListener('click', function () { inp.value = sx.amount.toFixed(2); upd(); });
+      setTimeout(function () { inp.focus(); }, 380);
+    });
+  }
   function pbRead() {
     Array.prototype.forEach.call(document.querySelectorAll('[data-pbn]'), function (i) { S.aBEdit[+i.getAttribute('data-pbn')].name = i.value; });
     Array.prototype.forEach.call(document.querySelectorAll('[data-pbp]'), function (i) { S.aBEdit[+i.getAttribute('data-pbp')].pct = num(i.value); });
@@ -822,14 +845,7 @@
         api('/api/settings', { method: 'PUT', body: JSON.stringify({ supplierActual: map }) }).then(function (v) { if (v) D.settings = v; }).catch(function () {});
       });
     });
-    Array.prototype.forEach.call(V.querySelectorAll('input[data-pact]'), function (inp) {
-      inp.addEventListener('change', function () {
-        var map = Object.assign({}, payoutMap()), key = inp.dataset.pact;
-        if (inp.value === '' || isNaN(Number(inp.value))) delete map[key]; else map[key] = Number(inp.value);
-        D.settings.payoutActual = map; tap(); render(false);
-        api('/api/settings', { method: 'PUT', body: JSON.stringify({ payoutActual: map }) }).then(function (v) { if (v) D.settings = v; }).catch(function () {});
-      });
-    });
+    Array.prototype.forEach.call(V.querySelectorAll('[data-pedit]'), function (b) { b.addEventListener('click', function () { tap(); editPayout(b.getAttribute('data-pedit'), num(b.getAttribute('data-rev'))); }); });
     var l2 = $('larpsw2'); if (l2) l2.addEventListener('click', function () { tap(); setLarp(!S.larp); });
     var sv = $('save'); if (sv) sv.addEventListener('click', function () {
       tap();
