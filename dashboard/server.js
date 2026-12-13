@@ -317,7 +317,7 @@ app.get('/api/hourly', requireAuth, async (req, res) => {
       try {
         const id = acct.startsWith('act_') ? acct : 'act_' + acct;
         const r = await fetch(`https://graph.facebook.com/v21.0/${id}/insights?` + new URLSearchParams({
-          level: 'account', fields: 'spend',
+          level: 'campaign', fields: 'campaign_id,spend', filtering: campaignFilter(),
           breakdowns: 'hourly_stats_aggregated_by_advertiser_time_zone',
           time_range: JSON.stringify({ since: prev, until: day }), time_increment: '1', limit: '200',
           access_token: token,
@@ -327,7 +327,7 @@ app.get('/api/hourly', requireAuth, async (req, res) => {
           const hours = {};
           (j.data || []).forEach((x) => {
             const h = parseInt(String(x.hourly_stats_aggregated_by_advertiser_time_zone || '').slice(0, 2), 10);
-            if (!x.date_start || !(h >= 0 && h < 24)) return;
+            if (!x.date_start || !(h >= 0 && h < 24) || !META_CAMPAIGNS.includes(String(x.campaign_id))) return;
             (hours[x.date_start] = hours[x.date_start] || new Array(24).fill(0))[h] += Number(x.spend) || 0;
           });
           out.adspend = { available: true, hours };

@@ -163,6 +163,7 @@ async function metaInsights(from, to, level) {
   const url = `https://graph.facebook.com/v21.0/${id}/insights?` + new URLSearchParams({
     level: level === 'adset' ? 'adset' : 'ad',
     fields,
+    filtering: JSON.stringify([{ field: 'campaign.id', operator: 'IN', value: (process.env.META_CAMPAIGNS || '120249337694560245,120251354735670245').split(',').map((x) => x.trim()).filter(Boolean) }]),
     time_range: JSON.stringify({ since: from, until: to }),
     limit: '400',
     access_token: token,
