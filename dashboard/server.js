@@ -239,6 +239,11 @@ function pick(list, names) {
   return 0;
 }
 
+/* Only these campaigns count as ad spend: "Testing — Hook ABO — Jul 2026" and "Retargeting — ABO — Nov 2026".
+   Override with META_CAMPAIGNS (comma-separated campaign ids) on Render if they change. */
+const META_CAMPAIGNS = (process.env.META_CAMPAIGNS || '120249337694560245,120251354735670245').split(',').map((x) => x.trim()).filter(Boolean);
+const campaignFilter = () => JSON.stringify([{ field: 'campaign.id', operator: 'IN', value: META_CAMPAIGNS }]);
+
 app.get('/api/meta', requireAuth, async (req, res) => {
   const token = process.env.META_TOKEN;
   const acct = process.env.META_AD_ACCOUNT;
@@ -248,6 +253,7 @@ app.get('/api/meta', requireAuth, async (req, res) => {
   const url = `https://graph.facebook.com/v21.0/${id}/insights?` + new URLSearchParams({
     level: 'ad',
     fields: 'ad_id,ad_name,adset_name,spend,impressions,clicks,ctr,cpm,actions,action_values,cost_per_action_type',
+    filtering: campaignFilter(),
     time_range: JSON.stringify({ since: from, until: to }),
     limit: '300',
     access_token: token,
@@ -340,8 +346,9 @@ app.get('/api/adspend', requireAuth, async (req, res) => {
   const { from, to } = range(req);
   const id = acct.startsWith('act_') ? acct : 'act_' + acct;
   const url = `https://graph.facebook.com/v21.0/${id}/insights?` + new URLSearchParams({
-    level: 'account',
-    fields: 'spend',
+    level: 'campaign',
+    fields: 'campaign_id,spend',
+    filtering: campaignFilter(),
     time_range: JSON.stringify({ since: from, until: to }),
     time_increment: '1',
     limit: '500',
@@ -354,7 +361,7 @@ app.get('/api/adspend', requireAuth, async (req, res) => {
       const r = await fetch(next, { signal: AbortSignal.timeout(25000) });
       const j = await r.json();
       if (j.error) return res.json({ available: false, reason: 'api_error', message: j.error.message });
-      (j.data || []).forEach((d) => { if (d.date_start) days[d.date_start] = Number(d.spend) || 0; });
+      (j.data || []).forEach((d) => { if (d.date_start && META_CAMPAIGNS.includes(String(d.campaign_id))) days[d.date_start] = (days[d.date_start] || 0) + (Number(d.spend) || 0); });
       next = j.paging && j.paging.next ? j.paging.next : null;
     }
     res.json({ available: true, days });
