@@ -44,6 +44,7 @@
   function payoutMap() { return (D.settings && D.settings.payoutActual) || {}; }
   function supplierMap() { return (D.settings && D.settings.supplierActual) || {}; }
   function stockUnits() { return D.settings && D.settings.stockUnits != null ? num(D.settings.stockUnits) : 400; }
+  function adWhy() { var a = D.adspend; return !a ? 'the request did not come back' : a.available ? '' : (a.message ? 'Meta said: ' + a.message : a.reason === 'not_configured' ? 'Meta is not set up on the server' : 'Meta did not answer'); }
   function daySpend(iso) {
     if (D.adspend && D.adspend.available && D.adspend.days) return D.adspend.days[iso] != null ? num(D.adspend.days[iso]) : 0;
     var m = D.settings && D.settings.manualAdSpend;
@@ -369,7 +370,7 @@
     }).join('');
     var h = '<section class="hero rise"><div class="mtabs" id="mtabs"><span class="thumb"></span>' + tabs + '</div>' +
       '<div class="herochart redraw" id="hero" style="--c:' + KINDS[S.metric].color + '">' + heroHtml(S.metric) + '</div>' +
-      (c.t.adKnown ? '' : '<div class="note warn" style="margin-top:12px"><div><b>Ad spend is not connected.</b>Net profit and cost per order are overstated until Meta is connected or you enter a daily figure in Settings.</div></div>') +
+      (c.t.adKnown ? '' : '<div class="note warn" style="margin-top:12px"><div><b>Ad spend is not connected.</b>' + esc(adWhy()) + '. Net profit and cost per order are overstated until Meta is connected or you enter a daily figure in Settings.</div></div>') +
       '<div class="pills">' + rangePill() + (S.larp ? '' : '<button class="pillbtn" data-act="report">' + ICON_REPORT + 'View report</button>') + '</div></section>';
     var sheet = '<section class="sheet rise" style="--i:2"><h2>' + greet() + '! Here\'s your activity</h2>' + activityRows(c) + payoutsCard();
     if (S.larp) return h + sheet + '</section>';
@@ -615,7 +616,7 @@
       '<div class="foot">What is in the account right now. After you save it, the fund adds your share of every payout on its own.</div>' +
       '<div class="field"><label for="f-units">Units on order</label><input type="number" id="f-units" step="1" value="' + stockUnits() + '"></div>' +
       '<div class="field"><label for="f-ads">Daily ad spend by hand</label><input type="number" id="f-ads" step="0.01" value="' + (s.manualAdSpend != null ? s.manualAdSpend : '') + '"></div>' +
-      '<div class="foot">Used only while the ad platform is not connected. It is multiplied by the number of days in the range.</div><div class="field"><button class="btn p" id="save">Save</button><span id="saved" class="dim"></span></div></section>' +
+      '<div class="foot">' + (D.adspend && D.adspend.available ? '<b>Meta is connected</b> — live spend from your Testing and Retargeting campaigns is being used, so this figure is ignored. ' : '<b>Meta is not answering right now</b> (' + esc(adWhy()) + '), so this figure is being used. ') + 'Used only while the ad platform is not connected. It is multiplied by the number of days in the range.</div><div class="field"><button class="btn p" id="save">Save</button><span id="saved" class="dim"></span></div></section>' +
       '<section class="card rise" style="--i:3"><h3>Password<span class="r">Changing it signs out your other devices</span></h3>' +
       '<div class="field" style="margin-top:0"><label for="pw-cur">Current password</label><input type="password" id="pw-cur" autocomplete="current-password"></div>' +
       '<div class="field"><label for="pw-new">New password</label><input type="password" id="pw-new" autocomplete="new-password" placeholder="8 characters or more"></div>' +

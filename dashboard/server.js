@@ -358,14 +358,19 @@ app.get('/api/adspend', requireAuth, async (req, res) => {
     const days = {};
     let next = url;
     for (let page = 0; next && page < 12; page++) { // follow Meta's paging so long ranges are not cut short
-      const r = await fetch(next, { signal: AbortSignal.timeout(25000) });
-      const j = await r.json();
-      if (j.error) return res.json({ available: false, reason: 'api_error', message: j.error.message });
+      let j = null;
+      for (let attempt = 0; attempt < 3; attempt++) { // Meta blips now and then: try again before giving up
+        try { j = await (await fetch(next, { signal: AbortSignal.timeout(25000) })).json(); } catch (e) { j = { error: { message: e.message } }; }
+        if (!j.error) break;
+        await new Promise((ok) => setTimeout(ok, 700 * (attempt + 1)));
+      }
+      if (j.error) { console.error('adspend: Meta said', j.error.message); return res.json({ available: false, reason: 'api_error', message: j.error.message }); }
       (j.data || []).forEach((d) => { if (d.date_start && META_CAMPAIGNS.includes(String(d.campaign_id))) days[d.date_start] = (days[d.date_start] || 0) + (Number(d.spend) || 0); });
       next = j.paging && j.paging.next ? j.paging.next : null;
     }
-    res.json({ available: true, days });
+    res.json({ available: true, days, campaigns: META_CAMPAIGNS.length });
   } catch (e) {
+    console.error('adspend failed', e.message);
     res.json({ available: false, reason: 'unreachable', message: e.message });
   }
 });
