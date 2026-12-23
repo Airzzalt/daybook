@@ -443,14 +443,15 @@
     return m.length ? { amount: m.reduce(function (a, p) { return a + p.amount; }, 0), ids: m.map(function (p) { return p.id; }).filter(Boolean) } : null;
   }
   var PS_DEFAULT = [{ name: 'Tax', pct: 30 }, { name: 'Savings', pct: 20 }, { name: 'Spending', pct: 50 }];
+  function reserveRate() { var r = D.settings && D.settings.reserveRate; return r != null && isFinite(Number(r)) ? Math.min(100, Math.max(0, Number(r))) : 25; }
   function personalSplit() { var l = D.settings && D.settings.personalSplit; return l && l.length ? l : PS_DEFAULT; }
   function allocData(g, cfgDate, cfg) {
     var sx = !cfg && S.aStripe ? stripeFor(g.pay) : null, man = !cfg && payoutMap()[g.pay] != null ? num(payoutMap()[g.pay]) : null;
     var fees = man != null ? g.revenue - man : sx ? g.revenue - sx.amount : g.revenue * K.fee, lands = g.revenue - fees, est = g.est != null ? g.est : cogsEst(g.days[0], g.bottles, g.minis);
     var act = supplierMap()[g.pay], isAct = act != null, sup = isAct ? num(act) : est;
-    var gst = g.days.some(function (d) { return d >= K.gstFrom; }) ? lands / 11 : 0, net = g.revenue - sup - fees - g.ads - gst;
+    var gst = g.days.some(function (d) { return d >= K.gstFrom; }) ? lands / 11 : 0, rsv = lands * reserveRate() / 100, net = g.revenue - sup - fees - g.ads - gst - rsv;
     var a = cfg ? (g.days[0] >= cfgDate ? { car: num(cfg.after.car) / 100, stock: num(cfg.after.stock) / 100 } : { car: num(cfg.before.car) / 100, stock: num(cfg.before.stock) / 100 }) : allocFor(g.days[0]);
-    return { manual: man != null, stripe: !!sx && man == null, fees: fees, lands: lands, est: est, sup: sup, isAct: isAct, gst: gst, net: net, a: a, car: net * a.car, st: net * a.stock, op: net - net * a.car - net * a.stock };
+    return { manual: man != null, stripe: !!sx && man == null, fees: fees, lands: lands, est: est, sup: sup, isAct: isAct, gst: gst, rsv: rsv, net: net, a: a, car: net * a.car, st: net * a.stock, op: net - net * a.car - net * a.stock };
   }
   function splitText(s) { return 'Personal ' + s.car + ' / Stock ' + s.stock + ' / Operating ' + (100 - s.car - s.stock); }
   function allocRange() { return { from: S.aFrom || S.from, to: S.aTo || S.to, custom: !!(S.aFrom && S.aTo) }; }
@@ -491,13 +492,14 @@
       '<section class="card rise arange" style="--i:1;margin-bottom:14px"><div class="amrow"><label>From <input type="text" class="dateinp" inputmode="none" readonly id="a-from" value="' + ar.from + '"></label><label>To <input type="text" class="dateinp" inputmode="none" readonly id="a-to" value="' + ar.to + '"></label></div>' +
       '<label class="payick">Or pick a payout <select id="a-pay" aria-label="Choose a payout">' + payOpts(ar) + '</select></label>' +
       '<div class="chips">' + quick + (ar.custom ? '<button type="button" class="chipbtn" id="a-reset">Match overview</button>' : '') + '</div></section>';
-    var T = { rev: 0, fees: 0, sup: 0, gst: 0, ads: 0, net: 0, ord: 0, car: 0, st: 0, op: 0 };
-    groups.forEach(function (g) { var x = allocData(g); T.rev += g.revenue; T.fees += x.fees; T.sup += x.sup; T.gst += x.gst; T.ads += g.ads; T.net += x.net; T.ord += g.orders; T.car += x.car; T.st += x.st; T.op += x.op; });
+    var T = { rev: 0, fees: 0, sup: 0, gst: 0, rsv: 0, ads: 0, net: 0, ord: 0, car: 0, st: 0, op: 0 };
+    groups.forEach(function (g) { var x = allocData(g); T.rev += g.revenue; T.fees += x.fees; T.sup += x.sup; T.gst += x.gst; T.rsv += x.rsv; T.ads += g.ads; T.net += x.net; T.ord += g.orders; T.car += x.car; T.st += x.st; T.op += x.op; });
     var netAuto = T.net, sk = ar.from + '|' + ar.to, custom = S.aSup != null && S.aSupKey === sk, auto = T.sup;
     if (custom) { T.net += T.sup - S.aSup; T.sup = S.aSup; }
     var supRow = '<div class="ln out"><div class="lt"><b>Supplier (COGS)</b><em>' + (custom ? 'your amount · auto was ' + money(auto, 2) : 'estimate or actual invoice · type to change') + '</em></div><div class="lv"><input type="number" step="0.01" id="a-sup" value="' + (custom ? S.aSup : '') + '" placeholder="' + auto.toFixed(2) + '" aria-label="Custom supplier amount"></div></div>' + (custom ? '<div style="padding:4px 0 8px"><button type="button" class="chipbtn" id="a-sup-reset">Back to automatic</button></div>' : '');
     h += '<section class="card rise" style="--i:1;margin-bottom:14px"><div style="display:grid;grid-template-columns:1fr 1fr;gap:14px"><div><div class="meta">Revenue</div><div style="font-size:26px;font-weight:650;letter-spacing:-.02em">' + money(T.rev, 2) + '</div></div><div><div class="meta">Profit</div><div style="font-size:26px;font-weight:650;letter-spacing:-.02em;color:' + (T.net < 0 ? 'var(--bad,#f0616d)' : 'var(--good,#4ade80)') + '">' + money(T.net, 2) + '</div></div></div>' +
       '<div style="margin-top:12px">' + ln('Orders', md(ar.from) + (ar.from === ar.to ? '' : ' – ' + md(ar.to)), String(T.ord), '') + ln('Fees, disputes & refunds', '', (T.fees < 0 ? '+' : '−') + money(Math.abs(T.fees), 2), 'out') + supRow + ln('GST', 'to the GST account', '−' + money(T.gst, 2), 'out') + ln('Ad spend', '', '−' + money(T.ads, 2), 'out') +
+      '<div class="ln out"><div class="lt"><b>Stripe rolling reserve</b><em>' + reserveRate() + '% of each payout held by Stripe · type % to change</em></div><div class="lv">−' + money(T.rsv, 2) + ' <input type="number" step="1" min="0" max="100" id="a-rsv" value="' + reserveRate() + '" aria-label="Reserve percent" style="max-width:64px">%</div></div>' +
       ln('Profit', 'revenue − everything above', money(T.net, 2), 'net') + '</div></section>';
     var carP = netAuto ? T.car / netAuto : allocFor(ar.to).car, stP = netAuto ? T.st / netAuto : allocFor(ar.to).stock;
     var sCar = T.net * carP, sSt = T.net * stP, sOp = T.net - sCar - sSt, pl = personalSplit(), plTot = pl.reduce(function (a, b) { return a + num(b.pct); }, 0);
@@ -529,7 +531,7 @@
         '<div class="lv">' + money(x.lands, 2) + ' <button type="button" class="pen" data-pedit="' + g.pay + '" data-rev="' + g.revenue + '" aria-label="Edit payout received"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button></div></div>' +
         '<div class="ln out"><div class="lt"><b>Pay the supplier</b><em>' + (x.isAct ? 'her invoice' : g.bottles + ' bottles' + (g.minis ? ' + ' + g.minis + ' miniatures' : '') + ' · estimate') + (x.isAct ? '<span class="tick">actual</span>' : '') + '</em></div>' +
         '<div class="lv"><input type="number" step="0.01" data-sup="' + g.pay + '" value="' + (x.isAct ? x.sup.toFixed(2) : '') + '" placeholder="' + x.est.toFixed(2) + '" aria-label="Actual supplier invoice"></div></div>' +
-        ln('Move to the GST account', 'revenue less fees ÷ 11', '−' + money(x.gst, 2), 'out') + ln('Ad spend', g.adsKnown ? 'already paid to Meta' : 'not known for these days', g.adsKnown ? '−' + money(g.ads, 2) : '—', 'out') +
+        ln('Move to the GST account', 'revenue less fees ÷ 11', '−' + money(x.gst, 2), 'out') + ln('Stripe rolling reserve', reserveRate() + '% of this payout held by Stripe', '−' + money(x.rsv, 2), 'out') + ln('Ad spend', g.adsKnown ? 'already paid to Meta' : 'not known for these days', g.adsKnown ? '−' + money(g.ads, 2) : '—', 'out') +
         '<div class="ln net"><div class="lt"><b>Net</b><em>what actually splits</em></div><div class="lv">' + money(x.net, 2) + '</div></div>' +
         '<div class="ln move car"><div class="lt"><b>→ Personal fund</b><em>' + Math.round(a2.car * 100) + '% · ' + (cur ? 'current split' : 'earlier split') + '</em></div><div class="lv">' + money(x.car, 2) + '</div></div>' +
         '<div class="ln move"><div class="lt"><b>→ Stock account</b><em>' + Math.round(a2.stock * 100) + '%</em></div><div class="lv">' + money(x.st, 2) + '</div></div>' +
@@ -835,6 +837,7 @@
       putSettings({ personalSplit: list }).then(function () { tap(); S.aBEdit = null; render(false); }).catch(function () { pbs.disabled = false; msg.textContent = 'Could not save it.'; });
     });
     var asup = $('a-sup'); if (asup) asup.addEventListener('change', function () { var v = asup.value.trim(); var r = allocRange(); if (v === '' || isNaN(parseFloat(v))) { S.aSup = null; } else { S.aSup = parseFloat(v); S.aSupKey = r.from + '|' + r.to; } render(false); });
+    var arv = $('a-rsv'); if (arv) arv.addEventListener('change', function () { var v = parseFloat(arv.value); if (isNaN(v)) return; putSettings({ reserveRate: Math.min(100, Math.max(0, v)) }).then(function () { tap(); render(false); }).catch(function () {}); });
     var asr = $('a-sup-reset'); if (asr) asr.addEventListener('click', function () { tap(); S.aSup = null; render(false); });
     var ar2 = $('a-reset'); if (ar2) ar2.addEventListener('click', function () { tap(); S.aFrom = S.aTo = null; render(false); });
     var eb = $('alloc-edit'); if (eb) eb.addEventListener('click', function () { tap(); openModal(); });

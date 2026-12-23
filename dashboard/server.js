@@ -449,6 +449,8 @@ app.put('/api/settings', requireAuth, async (req, res) => {
       clean[k] = map; // an empty map is allowed, so clearing the last entry sticks
     }
   }
+  // Stripe rolling reserve, as a percentage of each payout.
+  if (body.reserveRate != null && Number.isFinite(Number(body.reserveRate)) && Number(body.reserveRate) >= 0 && Number(body.reserveRate) <= 100) clean.reserveRate = Number(body.reserveRate);
   // Personal fund split into buckets (tax, savings...): up to 8 named percentages.
   if (Array.isArray(body.personalSplit)) {
     const list = body.personalSplit.slice(0, 8).map((b) => ({ name: String((b && b.name) || '').trim().slice(0, 24), pct: Number(b && b.pct) }))
